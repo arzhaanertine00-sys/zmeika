@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>Новогодняя Змейка</title>
+<style>
+  body {
+    margin: 0; min-height: 100vh; display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    background: linear-gradient(180deg, #0b1d3a 0%, #123059 60%, #1b3f6e 100%);
+    font-family: 'Segoe UI', Arial, sans-serif; color: #fff;
+  }
+  h1 { margin: 10px 0 4px; letter-spacing: 2px;
+       text-shadow: 0 0 12px #ffd700, 0 0 30px #ff0000; }
+  .sub { color: #cfe3ff; margin-bottom: 10px; font-size: 14px; }
+  .hud { display: flex; gap: 24px; font-size: 18px; margin-bottom: 8px; }
+  .hud b { color: #ffd700; }
+  #game { border-radius: 14px; box-shadow: 0 0 40px rgba(255, 215, 0, .35);
+          background: #0e2444; }
+  .levels { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; justify-content: center; }
+  button {
+    padding: 8px 16px; border: none; border-radius: 20px; cursor: pointer;
+    background: #1d4e89; color: #fff; font-size: 14px; transition: .2s;
+  }
+  button:hover { background: #2f6cb5; transform: translateY(-2px); }
+  button.active { background: linear-gradient(90deg, #e63946, #ff7b54); font-weight: bold; }
+  .hint { margin-top: 10px; font-size: 13px; color: #9fc1e8; }
+</style>
+</head>
+<body>
+
+<h1>🎄 Новогодняя Змейка 🎁</h1>
+<div class="sub">Собирай подарки и расти до самого Нового года!</div>
+<div class="hud">
+  <span>Счёт: <b id="score">0</b></span>
+  <span>Рекорд: <b id="best">0</b></span>
+  <span>Уровень: <b id="lvlName">—</b></span>
+</div>
+<canvas id="game" width="600" height="600"></canvas>
+<div class="levels" id="levels"></div>
+<div class="hint">Стрелки / WASD — движение, Пробел — пауза</div>
+
+<script>
+// ---------- Настройка уровней ----------
+const LEVELS = [
+  { name: 'Ёлочка',     speed: 250 },
+  { name: 'Снежинка',   speed: 190 },
+  { name: 'Хоровод',    speed: 140 },
+  { name: 'Метель',     speed: 100 },
+  { name: 'Дед Мороз',  speed: 70  },
+];
+
+const CELL = 30, COLS = 20, ROWS = 20;
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+
+let level = 0;
+let snake, dir, nextDir, food, score, best, tickTime, acc;
+let running = false, paused = false, gameOver = false;
+let lastTime = 0;
+best = +(localStorage.getItem('snakeBest') || 0);
+document.getElementById('best').textContent = best;
+
+// ---------- Снегопад ----------
+const snow = Array.from({ length: 80 }, () => ({
+  x: Math.random() * 600, y: Math.random() * 600,
+  r: 1 + Math.random() * 2.5, s: 0.3 + Math.random() * 0.8
+}));
+
+// ---------- Гирлянда ----------
+const garland = [];
+for (let i = 0; i < 20; i++) {
+  garland.push({
+    x: i * 30 + 15,
+    y: 18 + Math.sin(i * 0.9) * 6,
+    color: ['#ff4d4d', '#ffd700', '#4dff88', '#4dc3ff', '#ff66cc'][i % 5],
+    phase: Math.random() * Math.PI * 2
+  });
+}
+
+function reset() {
+  snake = [{ x: 10, y: 10 }];
+  dir = { x: 1, y: 0 }; nextDir = dir;
+  score = 0; gameOver = false; paused = false;
+  tickTime = LEVELS[level].speed; acc = 0;
+  placeFood();
+  document.getElementById('score').textContent = 0;
+  document.getElementById('lvlName').textContent = LEVELS[level].name;
+}
+
+function placeFood() {
+  do {
+    food = { x: Math.floor(Math.random() * COLS), y: Math.floor(Math.random() * ROWS) };
+  } while (snake.some(s => s.x === food.x && s.y === food.y));
+}
+
+// ---------- Логика шага ----------
+function step() {
+  dir = nextDir;
+  const head = { x: snake[0].x + dir.x, y: snake[0].y + dir.y };
+
+  // проход сквозь стены (телепорт на другую сторону)
+  head.x = (head.x + COLS) % COLS;
+  head.y = (head.y + ROWS) % ROWS;
+
+  if (snake.some(s => s.x === head.x && s.y === head.y)) {
+    endGame();
+    return;
+  }
+
+  snake.unshift(head);
+
+  if (head.x === food.x && head.y === food.y) {
+    score += 10;
+    document.getElementById('score').textContent = score;
+    placeFood();
+    // маленький бонус: плавное ускорение внутри уровня
+    tickTime = Math.max(LEVELS[level].speed * 0.6, tickTime - 1.5);
+  } else {
+    snake.pop();
+  }
+}
+
+function endGame() {
+  gameOver = true; running = false;
+  if (score > best) {
+    best = score;
+    localStorage.setItem('snakeBest', best);
+    document.getElementById('best').textContent = best;
+  }
+  draw(); // финальный кадр
+  ctx.fillStyle = 'rgba(6, 15, 35, 0.75)';
+  ctx.fillRect(0, 0, 600, 600);
+  ctx.fillStyle = '#ffd700';
+  ctx.font = 'bold 42px Segoe UI';
+  ctx.textAlign = 'center';
+  ctx.fillText('🎁 Игра окончена!', 300, 270);
+  ctx.fillStyle = '#fff';
+  ctx.font = '22px Segoe UI';
+  ctx.fillText(`Счёт: ${score}`, 300, 315);
+  ctx.fillText('Нажмите Enter для новой игры', 300, 350);
+}
+
+// ---------- Рендер ----------
+function draw(t = 0) {
+  // фон-ледяной градиент
+  const g = ctx.createLinearGradient(0, 0, 0, 600);
+  g.addColorStop(0, '#0e2444'); g.addColorStop(1, '#16386b');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 600, 600);
+
+  // лёгкая сетка
+  ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+  for (let i = 0; i <= COLS; i++) {
+    ctx.beginPath(); ctx.moveTo(i * CELL, 0); ctx.lineTo(i * CELL, 600); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, i * CELL); ctx.lineTo(600, i * CELL); ctx.stroke();
+  }
+
+  // гирлянда
+  const blink = 0.5 + 0.5 * Math.sin(t / 400);
+  for (const l of garland) {
+    ctx.beginPath();
+    ctx.fillStyle = l.color;
+    ctx.globalAlpha = 0.4 + 0.6 * blink;
+    ctx.arc(l.x, l.y, 4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  // подарки-еда
+  ctx.font = '24px serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('🎁', food.x * CELL + CELL / 2, food.y * CELL + CELL / 2 + 2);
+
+  // плавная змейка: интерполяция между клетками
+  const k = Math.min(acc / tickTime, 1); // доля пройденного пути до следующего шага
+  for (let i = snake.length - 1; i >= 0; i--) {
+    const seg = snake[i];
+    const prev = i === 0 ? { x: seg.x - dir.x, y: seg.y - dir.y } : snake[i - 1];
+    // для хвоста тянем к предыдущему сегменту
+    const px = seg.x * CELL, py = seg.y * CELL;
+    const nx = prev.x * CELL, ny = prev.y * CELL;
+    // интерполируем от предыдущей клетки к текущей
+    const ix = px + (nx - px) * 0; // базовая позиция
+    // плавность: голова и тело рисуем со сдвигом по прогрессу
+    const dx = (nx - px + COLS * CELL) % (COLS * CELL);
+    const dy = (ny - py + ROWS * CELL) % (ROWS * CELL);
+    let ox = dx > COLS * CELL / 2 ? -CELL : 0;
+    let oy = dy > ROWS * CELL / 2 ? -CELL : 0;
+    const drawX = px + (dx - (dx > CELL * 2 ? 0 : 0)) * 0; // упрощение
+    // проще и надёжнее: рисуем с небольшим «дрейфом» в направлении движения
+    const shift = k * CELL * 0.6;
+    const fx = px + dir.x * (i === 0 ? shift : 0) + ox * 0;
+    const fy = py + dir.y * (i === 0 ? shift : 0) + oy * 0;
+
+    const radius = i === 0 ? 10 : 8 - (i / snake.length) * 4;
+    const hue = i === 0 ? '#e63946' : `hsl(${140 - (i % 20) * 4}, 70%, ${55 - Math.min(i * 1.5, 25)}%)`;
+
+    ctx.fillStyle = hue;
+    ctx.beginPath();
+    roundRect(fx + 3, fy + 3, CELL - 6, CELL - 6, radius);
+    ctx.fill();
+    if (i === 0) {
+      // снежная шапка Деда Мороза на голове
+      ctx.fillStyle = '#fff';
+      ctx.beginPath();
+      ctx.arc(fx + CELL / 2, fy + CELL / 2, 4, 0, Math.PI * 2);
+      ctx.fill();
+      // глаза
+      ctx.fillStyle = '#fff';
+      ctx.beginPath(); ctx.arc(fx + 11, fy + 13, 2.5, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(fx + 19, fy + 13, 2.5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#000';
+      ctx.beginPath(); ctx.arc(fx + 12, fy + 13.5, 1.2, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(fx + 18, fy + 13.5, 1.2, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+
+  // снегопад поверх
+  ctx.fillStyle = 'rgba(255,255,255,0.85)';
+  for (const f of snow) {
+    f.y += f.s; f.x += Math.sin(t / 900 + f.y) * 0.2;
+    if (f.y > 600) { f.y = -4; f.x = Math.random() * 600; }
+    ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2); ctx.fill();
+  }
+
+  if (paused && running) {
+    ctx.fillStyle = 'rgba(6,15,35,0.6)';
+    ctx.fillRect(0, 0, 600, 600);
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 34px Segoe UI';
+    ctx.fillText('❄ Пауза ❄', 300, 300);
+  }
+}
+
+function roundRect(x, y, w, h, r) {
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+// ---------- Игровой цикл с плавным движением ----------
+function loop(t) {
+  const dt = t - lastTime;
+  lastTime = t;
+
+  if (running && !paused && !gameOver) {
+    acc += dt;
+    while (acc >= tickTime) {
+      acc -= tickTime;
+      step();
+      if (gameOver) break;
+    }
+  }
+  draw(t);
+  requestAnimationFrame(loop);
+}
+
+// ---------- Управление ----------
+document.addEventListener('keydown', e => {
+  const k = e.key;
+  if ((k === 'ArrowUp' || k === 'w') && dir.y === 0)    nextDir = { x: 0, y: -1 };
+  if ((k === 'ArrowDown' || k === 's') && dir.y === 0)  nextDir = { x: 0, y: 1 };
+  if ((k === 'ArrowLeft' || k === 'a') && dir.x === 0)  nextDir = { x: -1, y: 0 };
+  if ((k === 'ArrowRight' || k === 'd') && dir.x === 0) nextDir = { x: 1, y: 0 };
+  if (k === ' ' && running) { e.preventDefault(); paused = !paused; }
+  if (k === 'Enter' && gameOver) { reset(); running = true; }
+});
+
+// ---------- Кнопки уровней ----------
+const levelsDiv = document.getElementById('levels');
+LEVELS.forEach((lv, i) => {
+  const b = document.createElement('button');
+  b.textContent = `${i + 1}. ${lv.name}`;
+  if (i === 0) b.classList.add('active');
+  b.onclick = () => {
+    document.querySelectorAll('.levels button').forEach(x => x.classList.remove('active'));
+    b.classList.add('active');
+    level = i;
+    reset(); running = true;
+  };
+  levelsDiv.appendChild(b);
+});
+
+reset();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
